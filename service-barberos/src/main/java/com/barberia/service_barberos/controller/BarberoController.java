@@ -28,8 +28,11 @@ public class BarberoController {
 
     @Operation(summary = "Crear barbero")
     @PostMapping
-    public Barbero crear(@RequestBody Barbero barbero) {
-        return barberoService.guardar(barbero);
+    public ResponseEntity<Barbero> crear(@RequestBody Barbero barbero) {
+        if (barbero.getPassword() == null || barbero.getPassword().length() < 8) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(barberoService.guardar(barbero));
     }
 
     @Operation(summary = "Listar barberos", description = "Opcionalmente filtra por especialidadId")

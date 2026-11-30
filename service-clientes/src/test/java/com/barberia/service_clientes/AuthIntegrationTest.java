@@ -82,6 +82,65 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void login_conCorreoDuplicadoAutenticaLaCuentaQueCoincideSinFallarLaConsulta() throws Exception {
+        Cliente duplicado = new Cliente();
+        duplicado.setNombres("Otra");
+        duplicado.setApellidos("Cuenta");
+        duplicado.setCorreo("admin@test.cl");
+        duplicado.setPassword(passwordEncoder.encode("otra-clave"));
+        duplicado.setRol("CLIENTE");
+        clienteRepository.save(duplicado);
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"correo\":\"admin@test.cl\",\"password\":\"otra-clave\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rol").value("CLIENTE"));
+    }
+
+    @Test
+    void registro_guardaClienteConRolForzadoYNoDevuelvePassword() throws Exception {
+        String body = """
+                {"run":"12345678-5","nombres":"Camila","apellidos":"Prueba",
+                 "correo":"camila@test.cl","telefono":"+56911112222",
+                 "password":"segura123","rol":"ADMIN"}
+                """;
+
+        mockMvc.perform(post("/auth/registro")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token").exists())
+                .andExpect(jsonPath("$.rol").value("CLIENTE"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+
+        Cliente guardado = clienteRepository.findAllByCorreoIgnoreCase("camila@test.cl").get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("CLIENTE", guardado.getRol());
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches("segura123", guardado.getPassword()));
+    }
+
+    @Test
+    void registro_rechazaCorreoDuplicadoYRunInvalido() throws Exception {
+        String correoDuplicado = """
+                {"run":"12345678-5","nombres":"Camila","apellidos":"Prueba",
+                 "correo":"admin@test.cl","telefono":"+56911112222","password":"segura123"}
+                """;
+        mockMvc.perform(post("/auth/registro")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(correoDuplicado))
+                .andExpect(status().isConflict());
+
+        String runInvalido = """
+                {"run":"12345678-9","nombres":"Camila","apellidos":"Prueba",
+                 "correo":"otra@test.cl","telefono":"+56911112222","password":"segura123"}
+                """;
+        mockMvc.perform(post("/auth/registro")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(runInvalido))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void login_conPasswordIncorrecta_debeRetornar401() throws Exception {
         String body = """
                 {"correo":"admin@test.cl","password":"wrongpass"}
@@ -91,6 +150,14 @@ class AuthIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void hashesDeSeedCorrespondenALasClavesIniciales() {
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches(
+                "admin123", "$2a$10$RTwXkqT7YYk2uyssyxYgh.Ot0HAsXkzdzYOqYn/iT47eXWPrRd0/m"));
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches(
+                "cliente123", "$2a$10$x.26Vdens7luDeOvI5mkxumqmbb9pcEsL1fNsnLdAd9vS7.5d3BM2"));
     }
 
     @Test

@@ -5,6 +5,19 @@
 
 $baseDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
+if (-not $env:BARBERIA_JWT_SECRET) {
+    $secretPath = Join-Path $env:LOCALAPPDATA "BarberiaNorte\jwt-secret.txt"
+    if (-not (Test-Path $secretPath)) {
+        New-Item -ItemType Directory -Path (Split-Path $secretPath) -Force | Out-Null
+        $bytes = New-Object byte[] 48
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        $rng.GetBytes($bytes)
+        [IO.File]::WriteAllText($secretPath, [Convert]::ToBase64String($bytes))
+        $rng.Dispose()
+    }
+    $env:BARBERIA_JWT_SECRET = (Get-Content $secretPath -Raw).Trim()
+}
+
 $services = @(
     @{ Name = "service-clientes";      Port = 8082 },
     @{ Name = "service-agendamiento";  Port = 8083 },
@@ -56,8 +69,4 @@ Write-Host "  API Gateway:  http://localhost:8081" -ForegroundColor White
 Write-Host "  Swagger UI:   http://localhost:8081/swagger-ui.html" -ForegroundColor White
 Write-Host "  Frontend:     npm run dev  (puerto 5173)" -ForegroundColor White
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host ""
-Write-Host "  Credenciales de demo:" -ForegroundColor DarkGray
-Write-Host "  Admin:   admin@barberia.cl   / admin123" -ForegroundColor DarkGray
-Write-Host "  Cliente: cliente@barberia.cl / cliente123" -ForegroundColor DarkGray
 Write-Host ""

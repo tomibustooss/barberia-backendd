@@ -30,6 +30,7 @@ public class Cita {
     private Long clienteId;
     private Long barberoId;
     private Long servicioId;
+    private Long sucursalId;
 
     @Transient
     private Object datosCliente;
@@ -39,4 +40,7 @@ public class Cita {
 
     @Transient
     private Object datosServicio;
+
+    @Transient
+    private Object datosSucursal;
 }

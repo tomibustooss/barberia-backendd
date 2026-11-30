@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import com.barberia.service_barberos.model.Barbero;
 import com.barberia.service_barberos.model.Especialidad;
@@ -67,22 +68,24 @@ public class BarberoServiceTest {
 
     @Test
     void testGuardarSinEspecialidad() {
-        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", null);
-        Barbero guardado = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", null);
+        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "ADMIN", null);
+        Barbero guardado = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "BARBERO", null);
         when(barberoRepository.save(b)).thenReturn(guardado);
 
         Barbero resultado = barberoService.guardar(b);
 
         assertNotNull(resultado.getId());
         assertEquals("Carlos", resultado.getNombre());
+        assertEquals("BARBERO", b.getRol());
+        assertTrue(new BCryptPasswordEncoder().matches("initial-pass-123", b.getPassword()));
         verify(barberoRepository).save(b);
     }
 
     @Test
     void testGuardarConEspecialidadExistente() {
         Especialidad esp = new Especialidad(1L, "Corte clasico");
-        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", esp);
-        Barbero guardado = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", esp);
+        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "BARBERO", esp);
+        Barbero guardado = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "BARBERO", esp);
 
         when(especialidadRepository.findById(1L)).thenReturn(Optional.of(esp));
         when(barberoRepository.save(b)).thenReturn(guardado);
@@ -98,7 +101,7 @@ public class BarberoServiceTest {
     @Test
     void testGuardarConEspecialidadNoExistente() {
         Especialidad esp = new Especialidad(99L, "No existe");
-        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", esp);
+        Barbero b = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "BARBERO", esp);
 
         when(especialidadRepository.findById(99L)).thenReturn(Optional.empty());
 
@@ -146,22 +149,32 @@ public class BarberoServiceTest {
     @Test
     void testLoginExitoso() {
         Barbero b = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", null);
-        when(barberoRepository.findByCorreoAndPassword("carlos@mail.com", "1234")).thenReturn(b);
+        when(barberoRepository.findFirstByCorreoIgnoreCaseOrderByIdAsc("carlos@mail.com")).thenReturn(b);
 
         Barbero resultado = barberoService.login("carlos@mail.com", "1234");
 
         assertNotNull(resultado);
         assertEquals("Carlos", resultado.getNombre());
-        verify(barberoRepository).findByCorreoAndPassword("carlos@mail.com", "1234");
+        assertTrue(new BCryptPasswordEncoder().matches("1234", resultado.getPassword()));
+        verify(barberoRepository).findFirstByCorreoIgnoreCaseOrderByIdAsc("carlos@mail.com");
+        verify(barberoRepository).save(b);
     }
 
     @Test
     void testLoginFallido() {
-        when(barberoRepository.findByCorreoAndPassword("noexiste@mail.com", "wrong")).thenReturn(null);
+        when(barberoRepository.findFirstByCorreoIgnoreCaseOrderByIdAsc("noexiste@mail.com")).thenReturn(null);
 
         Barbero resultado = barberoService.login("noexiste@mail.com", "wrong");
 
         assertNull(resultado);
-        verify(barberoRepository).findByCorreoAndPassword("noexiste@mail.com", "wrong");
+        verify(barberoRepository).findFirstByCorreoIgnoreCaseOrderByIdAsc("noexiste@mail.com");
+    }
+
+    @Test
+    void testGuardarRechazaContrasenaCorta() {
+        Barbero barbero = new Barbero(null, "Carlos", "12345678-9", "carlos@mail.com", "short", "BARBERO", null);
+
+        assertThrows(IllegalArgumentException.class, () -> barberoService.guardar(barbero));
+        verifyNoInteractions(barberoRepository);
     }
 }

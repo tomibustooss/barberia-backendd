@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,8 +32,21 @@ public class CitaController {
         if (!"CLIENTE".equals(rol)) {
             return ResponseEntity.status(403).body("Solo los clientes pueden crear reservas");
         }
+        if (usuarioId == null) {
+            return ResponseEntity.status(403).body("La sesión de cliente no es válida.");
+        }
         cita.setClienteId(usuarioId);
-        return ResponseEntity.ok(agendamientoService.guardarCita(cita));
+        cita.setEstado("PENDIENTE");
+        return ResponseEntity.status(201).body(agendamientoService.guardarCita(cita));
+    }
+
+    @GetMapping("/disponibilidad")
+    public List<java.time.LocalTime> disponibilidad(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+            @RequestParam Long barberoId,
+            @RequestParam Long servicioId,
+            @RequestParam Long sucursalId) {
+        return agendamientoService.disponibilidad(fecha, barberoId, servicioId, sucursalId);
     }
 
     @GetMapping("/{id}")
@@ -43,25 +57,37 @@ public class CitaController {
         if (c == null) {
             return ResponseEntity.notFound().build();
         }
-        if ("CLIENTE".equals(rol) && !c.getClienteId().equals(usuarioId)) {
+        if ("ADMIN".equals(rol)) return ResponseEntity.ok(c);
+        if ("CLIENTE".equals(rol) && java.util.Objects.equals(c.getClienteId(), usuarioId)) {
+            return ResponseEntity.ok(c);
+        }
+        if ("BARBERO".equals(rol) && java.util.Objects.equals(c.getBarberoId(), usuarioId)) {
+            return ResponseEntity.ok(c);
+        }
+        if (!"CLIENTE".equals(rol) && !"BARBERO".equals(rol)) {
             return ResponseEntity.status(403).build();
         }
-        if ("BARBERO".equals(rol) && !c.getBarberoId().equals(usuarioId)) {
-            return ResponseEntity.status(403).build();
-        }
-        return ResponseEntity.ok(c);
+        return ResponseEntity.status(403).build();
+    }
+
+    @GetMapping("/internal/{id}")
+    public ResponseEntity<Cita> verDetalleParaServiciosInternos(@PathVariable Long id) {
+        Cita cita = agendamientoService.obtenerCitaCompleta(id);
+        return cita == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(cita);
     }
 
     @GetMapping
-    public List<Cita> listar() {
-        return agendamientoService.listarTodas();
+    public ResponseEntity<?> listar(@RequestHeader(value = "rol", required = false) String rol) {
+        if (!"ADMIN".equals(rol)) return ResponseEntity.status(403).body("No autorizado.");
+        return ResponseEntity.ok(agendamientoService.listarTodas());
     }
 
     @GetMapping("/cliente/{clienteId}")
     public ResponseEntity<List<Cita>> listarPorCliente(@PathVariable Long clienteId,
             @RequestHeader(value = "rol", required = false) String rol,
             @RequestHeader(value = "usuarioId", required = false) Long usuarioId) {
-        if ("CLIENTE".equals(rol) && !clienteId.equals(usuarioId)) {
+        if (!"ADMIN".equals(rol)
+                && (!"CLIENTE".equals(rol) || !clienteId.equals(usuarioId))) {
             return ResponseEntity.status(403).build();
         }
         return ResponseEntity.ok(agendamientoService.listarPorCliente(clienteId));
@@ -71,16 +97,19 @@ public class CitaController {
     public ResponseEntity<List<Cita>> listarPorBarbero(@PathVariable Long barberoId,
             @RequestHeader(value = "rol", required = false) String rol,
             @RequestHeader(value = "usuarioId", required = false) Long usuarioId) {
-        if ("BARBERO".equals(rol) && !barberoId.equals(usuarioId)) {
+        if (!"ADMIN".equals(rol)
+                && (!"BARBERO".equals(rol) || !barberoId.equals(usuarioId))) {
             return ResponseEntity.status(403).build();
         }
         return ResponseEntity.ok(agendamientoService.listarPorBarbero(barberoId));
     }
 
     @GetMapping("/fecha/{fecha}")
-    public List<Cita> listarPorFecha(
+    public ResponseEntity<?> listarPorFecha(
+            @RequestHeader(value = "rol", required = false) String rol,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return agendamientoService.listarPorFecha(fecha);
+        if (!"ADMIN".equals(rol)) return ResponseEntity.status(403).body("No autorizado.");
+        return ResponseEntity.ok(agendamientoService.listarPorFecha(fecha));
     }
 
     @PostMapping("/{id}/estado")
@@ -91,21 +120,18 @@ public class CitaController {
         if (c == null) {
             return ResponseEntity.notFound().build();
         }
-        String nuevoEstado = body.get("estado");
+        String nuevoEstado = body == null ? null : body.get("estado");
         if ("CLIENTE".equals(rol)) {
-            if (!c.getClienteId().equals(usuarioId)) {
+            if (!java.util.Objects.equals(c.getClienteId(), usuarioId)) {
                 return ResponseEntity.status(403).body("No autorizado");
             }
-            if (!"CANCELADA".equals(nuevoEstado)) {
+            if (!"CANCELADA".equalsIgnoreCase(nuevoEstado)) {
                 return ResponseEntity.status(403).body("Los clientes solo pueden cancelar reservas");
             }
-        } else if ("BARBERO".equals(rol)) {
-            if (!c.getBarberoId().equals(usuarioId)) {
-                return ResponseEntity.status(403).body("No autorizado");
-            }
+        } else if (!"ADMIN".equals(rol)) {
+            return ResponseEntity.status(403).body("No autorizado");
         }
-        c.setEstado(nuevoEstado);
-        agendamientoService.guardarCita(c);
-        return ResponseEntity.ok(c);
+        Cita actualizada = agendamientoService.cambiarEstado(id, nuevoEstado);
+        return ResponseEntity.ok(actualizada);
     }
 }

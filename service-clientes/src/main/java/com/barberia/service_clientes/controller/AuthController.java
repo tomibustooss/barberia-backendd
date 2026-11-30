@@ -2,15 +2,22 @@ package com.barberia.service_clientes.controller;
 
 import com.barberia.service_clientes.dto.LoginRequest;
 import com.barberia.service_clientes.dto.LoginResponse;
+import com.barberia.service_clientes.dto.RegistroRequest;
 import com.barberia.service_clientes.model.Cliente;
 import com.barberia.service_clientes.security.JwtUtil;
 import com.barberia.service_clientes.service.ClienteService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
 
 /**
  * Controlador de autenticación.
@@ -35,57 +42,85 @@ public class AuthController {
     @Operation(summary = "Iniciar sesión", description = "Devuelve un token JWT si las credenciales son válidas.")
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request) {
-        Cliente cliente = clienteService.buscarPorCorreo(request.correo());
-
-        if (cliente == null) {
-            return ResponseEntity.status(401).body("Correo no registrado.");
+        if (request == null || request.correo() == null || request.password() == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Credenciales no válidas.");
         }
 
-        // Verificación con BCrypt (también acepta contraseñas legadas en texto plano)
-        boolean valid = passwordEncoder.matches(request.password(), cliente.getPassword())
-                || request.password().equals(cliente.getPassword());
-
-        if (!valid) {
-            return ResponseEntity.status(401).body("Contraseña incorrecta.");
+        List<Cliente> coincidencias = clienteService.buscarTodosPorCorreo(request.correo());
+        List<Cliente> autenticados = coincidencias.stream()
+                .filter(cliente -> validarPassword(cliente, request.password()))
+                .toList();
+        if (autenticados.size() != 1) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Credenciales no válidas.");
         }
 
-        String token = jwtUtil.generateToken(
-                cliente.getId(),
-                cliente.getCorreo(),
-                cliente.getRol() != null ? cliente.getRol() : "CLIENTE"
-        );
-
-        String nombre = (cliente.getNombres() != null ? cliente.getNombres() : "")
-                + (cliente.getApellidos() != null ? " " + cliente.getApellidos() : "");
-
-        return ResponseEntity.ok(new LoginResponse(
-                token,
-                cliente.getId(),
-                cliente.getCorreo(),
-                nombre.trim(),
-                cliente.getRol() != null ? cliente.getRol() : "CLIENTE"
-        ));
+        return ResponseEntity.ok(respuesta(autenticados.get(0)));
     }
 
     @Operation(summary = "Registrar cliente", description = "Crea un nuevo cliente con contraseña hasheada.")
     @PostMapping("/registro")
-    public ResponseEntity<?> registro(@RequestBody Cliente cliente) {
-        if (clienteService.buscarPorCorreo(cliente.getCorreo()) != null) {
-            return ResponseEntity.badRequest().body("El correo ya está registrado.");
+    public ResponseEntity<?> registro(@Valid @RequestBody RegistroRequest request) {
+        String run = request.run().trim().replace(".", "").toUpperCase();
+        if (!runValido(run)) {
+            return ResponseEntity.badRequest().body("El RUN no es válido.");
         }
-        // Hashear contraseña antes de guardar
-        cliente.setPassword(passwordEncoder.encode(cliente.getPassword()));
-        if (cliente.getRol() == null || cliente.getRol().isBlank()) {
-            cliente.setRol("CLIENTE");
+
+        Cliente cliente = new Cliente();
+        cliente.setRun(run);
+        cliente.setNombres(request.nombres().trim());
+        cliente.setApellidos(request.apellidos().trim());
+        cliente.setCorreo(request.correo().trim());
+        cliente.setTelefono(request.telefono().trim());
+        cliente.setPassword(passwordEncoder.encode(request.password()));
+        cliente.setRol("CLIENTE");
+        try {
+            Cliente guardado = clienteService.registrarCliente(cliente);
+            return ResponseEntity.status(HttpStatus.CREATED).body(respuesta(guardado));
+        } catch (IllegalArgumentException duplicate) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(duplicate.getMessage());
         }
-        Cliente guardado = clienteService.guardar(cliente);
+    }
 
-        String token = jwtUtil.generateToken(guardado.getId(), guardado.getCorreo(), guardado.getRol());
-        String nombre = (guardado.getNombres() != null ? guardado.getNombres() : "")
-                + (guardado.getApellidos() != null ? " " + guardado.getApellidos() : "");
+    private boolean validarPassword(Cliente cliente, String password) {
+        String almacenada = cliente.getPassword();
+        if (almacenada == null) return false;
+        if (almacenada.startsWith("$2a$") || almacenada.startsWith("$2b$") || almacenada.startsWith("$2y$")) {
+            try {
+                return passwordEncoder.matches(password, almacenada);
+            } catch (IllegalArgumentException invalidHash) {
+                return false;
+            }
+        }
 
-        return ResponseEntity.ok(new LoginResponse(
-                token, guardado.getId(), guardado.getCorreo(), nombre.trim(), guardado.getRol()
-        ));
+        boolean legacyPasswordMatches = MessageDigest.isEqual(
+                password.getBytes(StandardCharsets.UTF_8),
+                almacenada.getBytes(StandardCharsets.UTF_8));
+        if (legacyPasswordMatches) {
+            cliente.setPassword(passwordEncoder.encode(password));
+            clienteService.guardar(cliente);
+        }
+        return legacyPasswordMatches;
+    }
+
+    private LoginResponse respuesta(Cliente cliente) {
+        String rol = cliente.getRol() == null ? "CLIENTE" : cliente.getRol();
+        String nombre = (cliente.getNombres() == null ? "" : cliente.getNombres())
+                + (cliente.getApellidos() == null ? "" : " " + cliente.getApellidos());
+        String token = jwtUtil.generateToken(cliente.getId(), cliente.getCorreo(), rol);
+        return new LoginResponse(token, cliente.getId(), cliente.getCorreo(), nombre.trim(), rol);
+    }
+
+    private boolean runValido(String run) {
+        if (!run.matches("\\d{7,8}-[0-9K]")) return false;
+        String cuerpo = run.substring(0, run.length() - 2);
+        int factor = 2;
+        int suma = 0;
+        for (int index = cuerpo.length() - 1; index >= 0; index--) {
+            suma += Character.digit(cuerpo.charAt(index), 10) * factor;
+            factor = factor == 7 ? 2 : factor + 1;
+        }
+        int digito = 11 - (suma % 11);
+        char verificador = digito == 11 ? '0' : digito == 10 ? 'K' : (char) ('0' + digito);
+        return run.charAt(run.length() - 1) == verificador;
     }
 }

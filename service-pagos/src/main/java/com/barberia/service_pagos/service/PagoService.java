@@ -1,12 +1,18 @@
 package com.barberia.service_pagos.service;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.barberia.service_pagos.model.Pago;
 import com.barberia.service_pagos.repository.PagoRepository;
@@ -14,7 +20,7 @@ import com.barberia.service_pagos.repository.PagoRepository;
 @Service
 public class PagoService {
 
-    private static final String FALLBACK_CITA = "Informacion de cita no disponible actualmente";
+    private static final Duration SERVICE_TIMEOUT = Duration.ofSeconds(3);
 
     @Autowired
     private PagoRepository pagoRepository;
@@ -30,7 +36,7 @@ public class PagoService {
             throw new RuntimeException("citaId es obligatorio");
         }
         if (fetchCita(pago.getCitaId()) == null) {
-            throw new RuntimeException("Cita no encontrada: " + pago.getCitaId());
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cita no encontrada.");
         }
         if (pago.getEstado() == null || pago.getEstado().isBlank()) {
             pago.setEstado("PENDIENTE");
@@ -70,8 +76,7 @@ public class PagoService {
     }
 
     private Pago enriquecer(Pago pago) {
-        Object cita = fetchCita(pago.getCitaId());
-        pago.setDatosCita(cita != null ? cita : FALLBACK_CITA);
+        pago.setDatosCita(fetchCita(pago.getCitaId()));
         return pago;
     }
 
@@ -79,12 +84,21 @@ public class PagoService {
         try {
             return webClientBuilder.build()
                     .get()
-                    .uri(agendamientoUrl + "/api/v1/citas/" + citaId)
+                    .uri(agendamientoUrl + "/api/v1/citas/internal/" + citaId)
                     .retrieve()
                     .bodyToMono(Object.class)
-                    .block();
-        } catch (Exception e) {
+                    .block(SERVICE_TIMEOUT);
+        } catch (WebClientResponseException.NotFound notFound) {
             return null;
+        } catch (WebClientRequestException | WebClientResponseException requestFailure) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "No se pudo consultar la cita con el servicio de agendamiento.", requestFailure);
+        } catch (IllegalStateException timeout) {
+            if (timeout.getCause() instanceof TimeoutException) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "El servicio de agendamiento excedió el tiempo de espera.", timeout);
+            }
+            throw timeout;
         }
     }
 }

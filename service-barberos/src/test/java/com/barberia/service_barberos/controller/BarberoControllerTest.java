@@ -76,14 +76,28 @@ public class BarberoControllerTest {
 
     @Test
     void testCrear() throws Exception {
-        Barbero b = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "1234", "BARBERO", null);
+        Barbero b = new Barbero(1L, "Carlos", "12345678-9", "carlos@mail.com", "initial-pass-123", "BARBERO", null);
         when(barberoService.guardar(any(Barbero.class))).thenReturn(b);
+        String json = "{\"nombre\":\"Carlos\",\"run\":\"12345678-9\",\"correo\":\"carlos@mail.com\",\"password\":\"initial-pass-123\"}";
 
         mockMvc.perform(post("/api/v1/barberos")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(b)))
+                        .content(json))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.nombre").value("Carlos"));
+                .andExpect(jsonPath("$.nombre").value("Carlos"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+    }
+
+    @Test
+    void testCrearRechazaContrasenaCorta() throws Exception {
+        String json = "{\"nombre\":\"Carlos\",\"run\":\"12345678-9\",\"correo\":\"carlos@mail.com\",\"password\":\"1234\"}";
+
+        mockMvc.perform(post("/api/v1/barberos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(barberoService);
     }
 
     @Test

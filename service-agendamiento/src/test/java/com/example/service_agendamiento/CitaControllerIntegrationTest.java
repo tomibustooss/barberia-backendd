@@ -69,7 +69,8 @@ class CitaControllerIntegrationTest {
 
     @Test
     void listarTodasLasCitas_debeRetornarDosRegistros() throws Exception {
-        mockMvc.perform(get("/api/v1/citas"))
+        mockMvc.perform(get("/api/v1/citas")
+                        .header("rol", "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
     }
@@ -86,7 +87,8 @@ class CitaControllerIntegrationTest {
 
     @Test
     void listarPorFecha_debeRetornarCitasDeLaFechaIndicada() throws Exception {
-        mockMvc.perform(get("/api/v1/citas/fecha/2026-12-01"))
+        mockMvc.perform(get("/api/v1/citas/fecha/2026-12-01")
+                        .header("rol", "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].estado").value("PENDIENTE"));
@@ -99,5 +101,26 @@ class CitaControllerIntegrationTest {
                         .header("rol", "CLIENTE")
                         .header("usuarioId", "1"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void clientePuedeCancelarUnaCitaFuturaUnaSolaVez() throws Exception {
+        Long citaId = citaRepository.findByClienteId(1L).get(0).getId();
+        String body = "{\"estado\":\"CANCELADA\"}";
+
+        mockMvc.perform(post("/api/v1/citas/" + citaId + "/estado")
+                        .header("rol", "CLIENTE")
+                        .header("usuarioId", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("CANCELADA"));
+
+        mockMvc.perform(post("/api/v1/citas/" + citaId + "/estado")
+                        .header("rol", "CLIENTE")
+                        .header("usuarioId", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isConflict());
     }
 }

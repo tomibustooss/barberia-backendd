@@ -1,6 +1,9 @@
 server:
   port: 8081
 
+jwt:
+  secret: ${BARBERIA_JWT_SECRET}
+
 spring:
   application:
     name: api-gateway

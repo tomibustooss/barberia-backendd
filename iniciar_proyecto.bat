@@ -7,6 +7,15 @@ echo ========================================================
 set BASE_DIR=%~dp0
 cd /d "%BASE_DIR%"
 
+if not defined BARBERIA_JWT_SECRET (
+    for /f "delims=" %%S in ('powershell -NoProfile -Command "$p=Join-Path $env:LOCALAPPDATA BarberiaNorte\jwt-secret.txt; if (!(Test-Path $p)) { [void](New-Item -ItemType Directory -Path (Split-Path $p) -Force); $bytes=New-Object byte[] 48; $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); [IO.File]::WriteAllText($p,[Convert]::ToBase64String($bytes)); $rng.Dispose() }; Get-Content $p -Raw"') do set "BARBERIA_JWT_SECRET=%%S"
+)
+if not defined BARBERIA_JWT_SECRET (
+    echo No se pudo crear BARBERIA_JWT_SECRET. Configura una clave segura y vuelve a iniciar.
+    pause
+    exit /b 1
+)
+
 echo [1/3] Verificando base de datos MariaDB...
 netstat -ano | findstr :3306 >nul
 if %errorlevel% neq 0 (
